@@ -54,6 +54,7 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> fileCallback;
     private Uri cameraUri;
     private byte[] pendingSave;
+    private CardScanner scanner;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -71,7 +72,9 @@ public class MainActivity extends Activity {
         final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
                 .setDomain(HOST)
                 .addPathHandler("/www/", new AssetHandler(this))
+                .addPathHandler("/scan/", new WebViewAssetLoader.InternalStoragePathHandler(this, CardScanner.dir(this)))
                 .build();
+        scanner = new CardScanner(this, web);
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -177,6 +180,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (scanner.onResult(requestCode, resultCode, data)) return;
         if (requestCode == REQ_FILE && fileCallback != null) {
             Uri[] result = null;
             if (resultCode == RESULT_OK) {
@@ -217,6 +221,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean isApp() {
             return true;
+        }
+
+        /** Foto del carnet con recorte automático + lectura de texto. Resultado en window.onNativeScan. */
+        @JavascriptInterface
+        public void scanCard() {
+            runOnUiThread(() -> scanner.start());
         }
 
         /** Guarda un archivo donde elija el usuario (copia de seguridad). */

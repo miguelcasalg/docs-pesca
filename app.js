@@ -1,7 +1,8 @@
 import * as db from './db.js';
 import { DEFAULT_REMIND_DAYS, dueDocs, fmtDate, parseISO, status, toISO, todayISO } from './core.js';
+import { hasData, parseLicense } from './licencia.js';
 
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 const PRESET_CATS = ['Licencia de pesca', 'Declaración responsable', 'Seguro', 'Permiso de coto', 'Identificación', 'Otros'];
 const REMIND_OPTIONS = [7, 15, 30, 60, 90];
 
@@ -29,6 +30,7 @@ const ICON = {
   file: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>',
   bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg>',
   search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
+  scan: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="7" y="8" width="10" height="8" rx="1.5"/><path d="M9.5 11h5M9.5 13.5h3"/></svg>',
 };
 
 // Colores tipo tarjeta por categoría (degradado) e icono
@@ -208,15 +210,17 @@ function cleanup() {
   keepAwake(false);
   objectUrls.forEach((u) => URL.revokeObjectURL(u));
   objectUrls = [];
+  window.onNativeScan = null;
 }
 
 async function route() {
   cleanup();
   const [, a, b] = (location.hash.slice(1) || '/').split('/');
-  document.body.dataset.view = ['doc', 'editar', 'ajustes'].includes(a) ? a : 'list';
+  document.body.dataset.view = ['doc', 'editar', 'ajustes', 'escanear'].includes(a) ? a : 'list';
   try {
     if (a === 'doc' && b) await showDoc(b);
     else if (a === 'editar') await showEdit(b);
+    else if (a === 'escanear') await showEdit(undefined, { autoScan: true });
     else if (a === 'ajustes') await showSettings();
     else await showList();
   } catch (e) {
@@ -245,7 +249,11 @@ async function showList() {
       <div class="ghost-stack" aria-hidden="true"><span></span><span></span><span></span></div>
       <div class="empty">
         <p>Añade tu licencia, el justificante de la declaración responsable o cualquier permiso. Se guardan solo en este móvil y los tendrás aunque no haya cobertura.</p>
-        <a class="btn primary" href="#/editar">${ICON.add} Añadir el primero</a>
+        ${NATIVE ? `
+          <div class="empty-actions">
+            <a class="btn primary" href="#/escanear">${ICON.scan} Escanear mi licencia</a>
+            <a class="btn" href="#/editar">${ICON.add} Añadir PDF o imagen</a>
+          </div>` : `<a class="btn primary" href="#/editar">${ICON.add} Añadir el primero</a>`}
       </div>`;
     return;
   }
@@ -266,6 +274,7 @@ async function showList() {
       <p class="hero-kicker">Mi cartera de pesca</p>
       <p class="hero-sub">${summary}</p>
     </section>
+    ${NATIVE ? `<a class="scanbtn" href="#/escanear"><span class="scan-ic">${ICON.scan}</span><span class="scan-tx"><strong>Escanear un carnet</strong><em>Foto recortada y lectura automática de los datos</em></span></a>` : ''}
     ${due.length ? `
       <div class="alerts">
         ${due.map(({ doc, st }) => `
@@ -288,7 +297,7 @@ async function showList() {
   const renderGroups = () => {
     const q = filter.q.trim().toLowerCase();
     const shown = docs.filter((d) => (!filter.cat || d.category === filter.cat)
-      && (!q || d.title.toLowerCase().includes(q) || (d.notes || '').toLowerCase().includes(q)));
+      && (!q || d.title.toLowerCase().includes(q) || (d.notes || '').toLowerCase().includes(q) || (d.ocrText || '').toLowerCase().includes(q)));
     const order = sortCats(new Set(shown.map((d) => d.category)));
     shown.sort((a, b) => order.indexOf(a.category) - order.indexOf(b.category) || a.title.localeCompare(b.title, 'es'));
     $('#groups').innerHTML = shown.length
@@ -452,7 +461,7 @@ function calendarUrl(doc) {
 }
 
 // ---------- alta / edición ----------
-async function showEdit(id) {
+async function showEdit(id, opts = {}) {
   const existing = id ? await db.getDoc(id) : null;
   if (id && !existing) { location.replace('#/'); return; }
   const doc = existing ?? {
@@ -468,6 +477,12 @@ async function showEdit(id) {
 
   view.innerHTML = `
     <div id="preview" class="preview" aria-hidden="true"></div>
+    ${NATIVE ? `
+    <button type="button" class="scanbtn" data-scan>
+      <span class="scan-ic">${ICON.scan}</span>
+      <span class="scan-tx"><strong>Escanear carnet</strong><em>Haz la foto y se rellenan los datos solos</em></span>
+    </button>
+    <div id="ocr" class="ocr" hidden></div>` : ''}
     <form class="form" novalidate>
       <label>Título
         <input name="title" required maxlength="120" value="${esc(doc.title)}" placeholder="Ej. Licencia de pesca 2026" autocomplete="off">
@@ -550,6 +565,71 @@ async function showEdit(id) {
     if (up) { const i = Number(up.dataset.up); [files[i - 1], files[i]] = [files[i], files[i - 1]]; }
     renderList();
   });
+
+  // ---- Escaneo del carnet (solo en la app Android) ----
+  const OCR_FIELDS = [
+    ['number', 'Nº de licencia'], ['holder', 'Titular'], ['idDoc', 'DNI/NIE'],
+    ['kind', 'Clase / tipo'], ['region', 'Organismo'], ['issued', 'Expedición'], ['expires', 'Caducidad'],
+  ];
+  const showOcr = (r, text) => {
+    const box = $('#ocr');
+    const found = OCR_FIELDS.filter(([k]) => r[k]);
+    const val = (k) => (k === 'issued' || k === 'expires' ? fmtDate(r[k]) : r[k]);
+    box.hidden = false;
+    box.innerHTML = `
+      <h3>${found.length ? 'Datos leídos del carnet' : 'No se han reconocido datos'}</h3>
+      ${found.length
+        ? `<dl>${found.map(([k, label]) => `<dt>${label}</dt><dd>${esc(val(k))}</dd>`).join('')}</dl>
+           <p class="hint">Ya están en el formulario. Comprueba que son correctos antes de guardar.</p>`
+        : '<p class="hint">La foto se ha guardado igualmente. Prueba otra con más luz y el carnet ocupando casi toda la imagen, o rellena los datos a mano.</p>'}
+      ${text ? `<details><summary>Ver todo el texto leído</summary><pre>${esc(text)}</pre></details>` : ''}`;
+  };
+  const applyScan = (r) => {
+    if (!F.category.value.trim()) F.category.value = 'Licencia de pesca';
+    if (!F.title.value.trim()) {
+      const year = (r.expires || r.issued || '').slice(0, 4);
+      F.title.value = `Licencia de pesca${year ? ` ${year}` : ''}`;
+    }
+    if (r.expires && !F.expires.value) F.expires.value = r.expires;
+    const lines = [];
+    if (r.number) lines.push(`Nº licencia: ${r.number}`);
+    if (r.holder) lines.push(`Titular: ${r.holder}`);
+    if (r.idDoc) lines.push(`DNI/NIE: ${r.idDoc}`);
+    if (r.kind) lines.push(`Clase: ${r.kind}`);
+    if (r.region) lines.push(`Organismo: ${r.region}`);
+    if (r.issued) lines.push(`Expedida: ${fmtDate(r.issued)}`);
+    const current = F.notes.value;
+    const add = lines.filter((l) => !current.includes(l.split(': ')[1]));
+    if (add.length) F.notes.value = [current.trim(), ...add].filter(Boolean).join('\n');
+  };
+  window.onNativeScan = async (res) => {
+    if (!res || res.error === 'cancel') return;
+    if (res.error) { toast(res.error); return; }
+    toast('Leyendo el carnet…');
+    try {
+      let n = files.filter((f) => f.name.startsWith('Carnet')).length;
+      for (const path of res.images) {
+        const blob = await (await fetch(path)).blob();
+        n += 1;
+        const name = res.images.length > 1 || n > 1 ? `Carnet-${n === 1 ? 'anverso' : n === 2 ? 'reverso' : n}.jpg` : 'Carnet.jpg';
+        files.push(await prepareFile(new File([blob], name, { type: 'image/jpeg' })));
+      }
+      renderList();
+      doc.ocrText = [doc.ocrText, res.text].filter(Boolean).join('\n\n');
+      const r = parseLicense(res.text);
+      applyScan(r);
+      renderPreview();
+      showOcr(r, res.text);
+      $('#ocr').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      toast(hasData(r) ? 'Datos leídos: revísalos' : 'Foto guardada; no se leyeron datos');
+    } catch (e) {
+      console.error(e);
+      toast(`No se pudo procesar la foto: ${e.message}`);
+    }
+  };
+  const startScan = () => { try { NATIVE.scanCard(); } catch (e) { toast('El escáner no está disponible'); } };
+  $('[data-scan]', view)?.addEventListener('click', startScan);
+  if (opts.autoScan && NATIVE) startScan();
 
   form.querySelectorAll('[data-pick]').forEach((input) => input.addEventListener('change', async () => {
     const picked = [...input.files];
