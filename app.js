@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import { DEFAULT_REMIND_DAYS, dueDocs, fmtDate, parseISO, status, toISO, todayISO } from './core.js';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const PRESET_CATS = ['Licencia de pesca', 'Declaración responsable', 'Seguro', 'Permiso de coto', 'Identificación', 'Otros'];
 const REMIND_OPTIONS = [7, 15, 30, 60, 90];
 
@@ -19,8 +19,52 @@ const ICON = {
   cal: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
   cam: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
   add: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
-  fish: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12c3-5 9-6 13-2l5-3v10l-5-3c-4 4-10 3-13-2z"/><circle cx="7.5" cy="11" r=".6"/></svg>',
+  fish: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12c2-3.6 5.4-5.6 8.8-5.6 3.5 0 6.1 2.1 7.7 5.6-1.6 3.5-4.2 5.6-7.7 5.6-3.4 0-6.8-2-8.8-5.6z"/><path d="M19 12l3-3.5v7z"/><circle cx="7" cy="11" r=".9" fill="currentColor"/></svg>',
+  clip: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM9 13l2 2 4-4"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>',
+  tree: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l6 8h-3l4 6H5l4-6H6zM12 17v4"/></svg>',
+  id: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c.8-1.5 1.8-2 3-2s2.2.5 3 2M14 10h4M14 13h3"/></svg>',
+  file: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg>',
+  search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
 };
+
+// Colores tipo tarjeta por categoría (degradado) e icono
+const CAT_THEME = {
+  'Licencia de pesca': { g: ['#0f8a7a', '#0b4f7d'], icon: 'fish' },
+  'Declaración responsable': { g: ['#4f46e5', '#7e22ce'], icon: 'clip' },
+  Seguro: { g: ['#d9600f', '#b3203f'], icon: 'shield' },
+  'Permiso de coto': { g: ['#3f7d20', '#0f5c55'], icon: 'tree' },
+  Identificación: { g: ['#3b4a63', '#18243d'], icon: 'id' },
+  Otros: { g: ['#56627a', '#2a3242'], icon: 'file' },
+};
+const EXTRA_GRADS = [['#0e7490', '#1e40af'], ['#be185d', '#6d28d9'], ['#b45309', '#9a3412'], ['#047857', '#0369a1']];
+function theme(cat) {
+  if (CAT_THEME[cat]) return CAT_THEME[cat];
+  let h = 0;
+  for (const ch of String(cat)) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return { g: EXTRA_GRADS[h % EXTRA_GRADS.length], icon: 'file' };
+}
+
+// Tarjeta estilo cartera. tag: 'a' (enlace) o 'div'
+function walletCard(doc, { tag = 'a', thumbUrl = null, cls = '' } = {}) {
+  const t = theme(doc.category);
+  const st = status(doc);
+  const href = tag === 'a' ? ` href="#/doc/${doc.id}"` : '';
+  const sub = doc.expires ? `Caduca ${fmtDate(doc.expires)}` : (doc.notes ? doc.notes.split('\n')[0] : 'Sin fecha de caducidad');
+  return `
+    <${tag} class="wcard ${cls}"${href} style="--g1:${t.g[0]};--g2:${t.g[1]}">
+      <span class="wc-top">
+        <span class="wc-cat">${ICON[t.icon]}<span>${esc(doc.category || 'Categoría')}</span></span>
+        <span class="pill p-${st.key}"><i></i>${esc(st.key === 'ok' ? 'Vigente' : st.key === 'none' ? 'Permanente' : st.label)}</span>
+      </span>
+      <span class="wc-title">${doc.favorite ? '<span class="wc-star" aria-label="Favorito">★</span>' : ''}${esc(doc.title || 'Nuevo documento')}</span>
+      <span class="wc-bottom">
+        <span class="wc-sub">${esc(sub)}</span>
+        ${thumbUrl ? `<span class="wc-thumb"><img src="${thumbUrl}" alt=""></span>` : ''}
+      </span>
+    </${tag}>`;
+}
 
 // ---------- utilidades ----------
 let toastTimer;
@@ -166,6 +210,7 @@ function cleanup() {
 async function route() {
   cleanup();
   const [, a, b] = (location.hash.slice(1) || '/').split('/');
+  document.body.dataset.view = ['doc', 'editar', 'ajustes'].includes(a) ? a : 'list';
   try {
     if (a === 'doc' && b) await showDoc(b);
     else if (a === 'editar') await showEdit(b);
@@ -190,9 +235,13 @@ async function showList() {
 
   if (!docs.length) {
     view.innerHTML = `
+      <section class="hero">
+        <p class="hero-kicker">Mi cartera de pesca</p>
+        <p class="hero-sub">Todavía está vacía</p>
+      </section>
+      <div class="ghost-stack" aria-hidden="true"><span></span><span></span><span></span></div>
       <div class="empty">
-        ${ICON.fish}
-        <p>Aún no tienes documentos.<br>Añade tu licencia, el justificante de la declaración responsable o cualquier permiso.</p>
+        <p>Añade tu licencia, el justificante de la declaración responsable o cualquier permiso. Se guardan solo en este móvil y los tendrás aunque no haya cobertura.</p>
         <a class="btn primary" href="#/editar">${ICON.add} Añadir el primero</a>
       </div>`;
     return;
@@ -203,53 +252,45 @@ async function showList() {
   const due = dueDocs(docs);
   const favs = docs.filter((d) => d.favorite).sort((a, b) => a.title.localeCompare(b.title, 'es'));
 
-  const thumbHtml = (d) => (d.thumb
-    ? `<img src="${urlFor(d.thumb)}" alt="">`
-    : (d.files?.[0] && isPdf(d.files[0]) ? ICON.pdf : ICON.img));
+  const thumbs = new Map(docs.filter((d) => d.thumb).map((d) => [d.id, urlFor(d.thumb)]));
+  const card = (d, cls) => walletCard(d, { thumbUrl: thumbs.get(d.id), cls });
+  const summary = due.length
+    ? `${docs.length} documento${docs.length === 1 ? '' : 's'} · <b>${due.length} por renovar</b>`
+    : `${docs.length} documento${docs.length === 1 ? '' : 's'} · todo en regla`;
 
   view.innerHTML = `
+    <section class="hero">
+      <p class="hero-kicker">Mi cartera de pesca</p>
+      <p class="hero-sub">${summary}</p>
+    </section>
     ${due.length ? `
-      <h2>Avisos</h2>
       <div class="alerts">
         ${due.map(({ doc, st }) => `
-          <a class="alert st-${st.key}" href="#/doc/${doc.id}">${ICON.warn}<span><strong>${esc(doc.title)}</strong> — ${esc(st.label)}</span></a>`).join('')}
+          <a class="alert a-${st.key}" href="#/doc/${doc.id}">
+            <span class="alert-ic">${ICON.bell}</span>
+            <span class="alert-tx"><strong>${esc(doc.title)}</strong><span>${esc(st.label)}</span></span>
+          </a>`).join('')}
       </div>` : ''}
     ${favs.length ? `
       <h2>Acceso rápido</h2>
-      <div class="favs">
-        ${favs.map((d) => `
-          <a class="fav" href="#/doc/${d.id}">
-            <span class="cover">${thumbHtml(d)}</span>
-            <span class="cap"><span class="name">${esc(d.title)}</span><span class="badge st-${status(d).key}">${esc(status(d).label)}</span></span>
-          </a>`).join('')}
-      </div>` : ''}
+      <div class="carousel">${favs.map((d) => card(d, 'big')).join('')}</div>` : ''}
     <h2>Todos los documentos</h2>
+    <div class="searchbox">${ICON.search}<input class="search" type="search" placeholder="Buscar" value="${esc(filter.q)}" aria-label="Buscar por título o notas"></div>
     <div class="chips" role="group" aria-label="Filtrar por categoría">
       <button class="chip" data-cat="" aria-pressed="${!filter.cat}">Todas</button>
-      ${cats.map((c) => `<button class="chip" data-cat="${esc(c)}" aria-pressed="${filter.cat === c}">${esc(c)}</button>`).join('')}
+      ${cats.map((c) => `<button class="chip" data-cat="${esc(c)}" aria-pressed="${filter.cat === c}" style="--g1:${theme(c).g[0]}"><i></i>${esc(c)}</button>`).join('')}
     </div>
-    <input class="search" type="search" placeholder="Buscar por título o notas" value="${esc(filter.q)}" aria-label="Buscar">
     <div id="groups"></div>`;
 
   const renderGroups = () => {
     const q = filter.q.trim().toLowerCase();
     const shown = docs.filter((d) => (!filter.cat || d.category === filter.cat)
       && (!q || d.title.toLowerCase().includes(q) || (d.notes || '').toLowerCase().includes(q)));
-    const groups = sortCats(new Set(shown.map((d) => d.category)));
-    $('#groups').innerHTML = shown.length ? groups.map((c) => `
-      <h2>${esc(c)}</h2>
-      <div class="list">
-        ${shown.filter((d) => d.category === c).sort((a, b) => a.title.localeCompare(b.title, 'es')).map((d) => {
-          const st = status(d);
-          return `<a class="item" href="#/doc/${d.id}">
-            <span class="thumb">${thumbHtml(d)}</span>
-            <span class="meta">
-              <span class="name">${d.favorite ? '<span class="star" aria-label="Favorito">★</span> ' : ''}${esc(d.title)}</span>
-              <span class="badge st-${st.key}">${esc(st.label)}</span>
-            </span>
-          </a>`;
-        }).join('')}
-      </div>`).join('') : '<p class="empty">Nada coincide con el filtro.</p>';
+    const order = sortCats(new Set(shown.map((d) => d.category)));
+    shown.sort((a, b) => order.indexOf(a.category) - order.indexOf(b.category) || a.title.localeCompare(b.title, 'es'));
+    $('#groups').innerHTML = shown.length
+      ? `<div class="stack">${shown.map((d) => card(d, '')).join('')}</div>`
+      : '<p class="empty">Nada coincide con el filtro.</p>';
   };
   renderGroups();
 
@@ -272,31 +313,36 @@ async function showDoc(id) {
   zoom = 1;
   const st = status(doc);
 
+  const favLabel = () => (doc.favorite ? 'Quitar' : 'Rápido');
   view.innerHTML = `
-    <section class="doc-head">
-      <span class="badge st-${st.key}">${esc(st.label)}</span>
-      <span class="cat">${esc(doc.category)}</span>
-      ${doc.notes ? `<p class="notes">${esc(doc.notes)}</p>` : ''}
-      <div class="actions">
-        <button class="btn" data-act="fav">${ICON.star} ${doc.favorite ? 'Quitar de rápidos' : 'Acceso rápido'}</button>
-        <button class="btn" data-act="share">${ICON.share} Compartir</button>
-        <a class="btn" href="#/editar/${doc.id}">${ICON.edit} Editar</a>
-        ${doc.expires ? `<a class="btn" data-act="cal" href="${esc(calendarUrl(doc))}" target="_blank" rel="noopener">${ICON.cal} Recordatorio</a>` : ''}
-      </div>
-    </section>
-    <div class="zoombar" role="group" aria-label="Zoom">
-      <button class="btn" data-zoom="-1" aria-label="Alejar">−</button>
-      <button class="btn" data-zoom="0">Ajustar</button>
-      <button class="btn" data-zoom="1" aria-label="Acercar">+</button>
+    <div id="cardslot">${walletCard(doc, { tag: 'div', cls: 'big' })}</div>
+    <p class="status-line s-${st.key}">${esc(st.label)}</p>
+    <div class="actions">
+      <button class="act ${doc.favorite ? 'on' : ''}" data-act="fav"><span>${ICON.star}</span><em>${favLabel()}</em></button>
+      <button class="act" data-act="share"><span>${ICON.share}</span><em>Compartir</em></button>
+      <a class="act" href="#/editar/${doc.id}"><span>${ICON.edit}</span><em>Editar</em></a>
+      ${doc.expires ? `<a class="act" href="${esc(calendarUrl(doc))}" target="_blank" rel="noopener"><span>${ICON.cal}</span><em>Recordatorio</em></a>` : ''}
     </div>
-    <section id="pages" class="pages"><p class="loading">Cargando…</p></section>`;
+    ${doc.notes ? `<div class="notes"><h3>Notas</h3><p>${esc(doc.notes)}</p></div>` : ''}
+    <div class="sheet">
+      <div class="zoombar" role="group" aria-label="Zoom">
+        <span class="sheet-title">${doc.files.length} archivo${doc.files.length === 1 ? '' : 's'}</span>
+        <button class="zbtn" data-zoom="-1" aria-label="Alejar">−</button>
+        <button class="zbtn" data-zoom="0" aria-label="Ajustar al ancho">↔</button>
+        <button class="zbtn" data-zoom="1" aria-label="Acercar">+</button>
+      </div>
+      <section id="pages" class="pages"><p class="loading">Cargando…</p></section>
+    </div>`;
 
-  view.querySelector('[data-act="fav"]').addEventListener('click', async () => {
+  view.querySelector('[data-act="fav"]').addEventListener('click', async (e) => {
+    const b = e.currentTarget;
     doc.favorite = !doc.favorite;
     doc.updatedAt = Date.now();
     await db.putDoc(doc);
     toast(doc.favorite ? 'Añadido a acceso rápido' : 'Quitado de acceso rápido');
-    view.querySelector('[data-act="fav"]').innerHTML = `${ICON.star} ${doc.favorite ? 'Quitar de rápidos' : 'Acceso rápido'}`;
+    b.classList.toggle('on', doc.favorite);
+    b.querySelector('em').textContent = favLabel();
+    $('#cardslot').innerHTML = walletCard(doc, { tag: 'div', cls: 'big' });
   });
   view.querySelector('[data-act="share"]').addEventListener('click', () => shareDoc(doc));
   view.querySelectorAll('[data-zoom]').forEach((b) => b.addEventListener('click', () => {
@@ -413,6 +459,7 @@ async function showEdit(id) {
   const allCats = sortCats(new Set([...PRESET_CATS, ...(await db.allDocs()).map((d) => d.category)]));
 
   view.innerHTML = `
+    <div id="preview" class="preview" aria-hidden="true"></div>
     <form class="form" novalidate>
       <label>Título
         <input name="title" required maxlength="120" value="${esc(doc.title)}" placeholder="Ej. Licencia de pesca 2026" autocomplete="off">
@@ -421,6 +468,9 @@ async function showEdit(id) {
         <input name="category" list="cats" required maxlength="60" value="${esc(doc.category)}" placeholder="Elige o escribe una">
         <datalist id="cats">${allCats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
       </label>
+      <div class="catpick" role="group" aria-label="Categorías habituales">
+        ${allCats.map((c) => `<button type="button" class="catbtn" data-setcat="${esc(c)}" style="--g1:${theme(c).g[0]};--g2:${theme(c).g[1]}">${ICON[theme(c).icon]}<span>${esc(c)}</span></button>`).join('')}
+      </div>
       <div class="row">
         <label>Caduca el
           <input type="date" name="expires" value="${esc(doc.expires)}">
@@ -462,6 +512,29 @@ async function showEdit(id) {
   };
   renderList();
 
+  // Vista previa de la tarjeta mientras se rellena
+  const F = form.elements;
+  const renderPreview = () => {
+    const draft = {
+      ...doc,
+      title: F.title.value.trim(),
+      category: F.category.value.trim(),
+      expires: F.expires.value,
+      remindDays: Number(F.remindDays.value),
+      favorite: F.favorite.checked,
+      notes: F.notes.value.trim(),
+    };
+    $('#preview').innerHTML = walletCard(draft, { tag: 'div', cls: 'big' });
+    form.querySelectorAll('[data-setcat]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.setcat === draft.category)));
+  };
+  renderPreview();
+  form.addEventListener('input', renderPreview);
+  form.addEventListener('change', renderPreview);
+  form.querySelectorAll('[data-setcat]').forEach((b) => b.addEventListener('click', () => {
+    F.category.value = b.dataset.setcat;
+    renderPreview();
+  }));
+
   list.addEventListener('click', (e) => {
     const rm = e.target.closest('[data-rm]');
     const up = e.target.closest('[data-up]');
@@ -478,6 +551,7 @@ async function showEdit(id) {
     for (const file of picked) files.push(await prepareFile(file));
     renderList();
     if (!form.elements.title.value.trim()) form.elements.title.value = picked[0].name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+    renderPreview();
   }));
 
   form.addEventListener('submit', async (e) => {

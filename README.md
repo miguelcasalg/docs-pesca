@@ -24,6 +24,7 @@ justificante de la declaración responsable, seguro, permisos de coto, etc.
 | `db.js` | Acceso a IndexedDB |
 | `sw.js` | Caché offline y comprobación periódica de caducidades |
 | `vendor/pdfjs/` | pdf.js (Apache-2.0) |
+| `vendor/fonts/` | Plus Jakarta Sans (OFL) |
 
 ## Probar en local
 

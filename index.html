@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0f5c55">
+  <meta name="theme-color" content="#eef1f5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0f17" media="(prefers-color-scheme: dark)">
+  <link rel="preload" href="vendor/fonts/jakarta-800.woff2" as="font" type="font/woff2" crossorigin>
   <meta name="description" content="Documentación de pesca disponible sin conexión.">
   <title>Docs Pesca</title>
   <link rel="manifest" href="manifest.webmanifest">
@@ -19,7 +21,7 @@
     </button>
     <h1 id="title">Docs Pesca</h1>
     <button id="settingsBtn" class="icon-btn" type="button" aria-label="Ajustes">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1" /></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>
     </button>
   </header>
   <main id="view" tabindex="-1"></main>

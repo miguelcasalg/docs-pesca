@@ -3,7 +3,7 @@ import { allDocs, getMeta, setMeta } from './db.js';
 import { dueDocs, todayISO } from './core.js';
 
 // Sube la versión al cambiar cualquier fichero de la app para que el móvil la actualice.
-const CACHE = 'docs-pesca-v1';
+const CACHE = 'docs-pesca-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -17,6 +17,9 @@ const ASSETS = [
   './icons/icon-maskable-512.png',
   './vendor/pdfjs/pdf.min.mjs',
   './vendor/pdfjs/pdf.worker.min.mjs',
+  './vendor/fonts/jakarta-400.woff2',
+  './vendor/fonts/jakarta-600.woff2',
+  './vendor/fonts/jakarta-800.woff2',
 ];
 
 self.addEventListener('install', (e) => {
