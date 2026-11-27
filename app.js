@@ -1,10 +1,12 @@
 import * as db from './db.js';
 import { DEFAULT_REMIND_DAYS, dueDocs, fmtDate, parseISO, status, toISO, todayISO } from './core.js';
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 const PRESET_CATS = ['Licencia de pesca', 'Declaración responsable', 'Seguro', 'Permiso de coto', 'Identificación', 'Otros'];
 const REMIND_OPTIONS = [7, 15, 30, 60, 90];
 
+// Puente nativo cuando la web corre dentro del APK de Android
+const NATIVE = window.AndroidBridge ?? null;
 const $ = (s, r = document) => r.querySelector(s);
 const view = $('#view');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -185,6 +187,7 @@ async function prepareFile(file) {
 // ---------- wake lock (pantalla encendida al enseñar un documento) ----------
 let wakeLock = null;
 async function keepAwake(on) {
+  if (NATIVE) { try { NATIVE.keepScreenOn(!!on); } catch { /* */ } return; }
   try {
     if (on && 'wakeLock' in navigator && document.visibilityState === 'visible') {
       wakeLock = await navigator.wakeLock.request('screen');
@@ -410,6 +413,11 @@ async function renderFiles(doc) {
 }
 
 async function shareDoc(doc) {
+  if (NATIVE) {
+    const payload = await Promise.all(doc.files.map(async (f) => ({ name: f.name, mime: f.type, b64: await blobToBase64(f.blob) })));
+    NATIVE.shareFiles(JSON.stringify(payload));
+    return;
+  }
   const files = doc.files.map((f) => new File([f.blob], f.name, { type: f.type }));
   try {
     if (navigator.canShare?.({ files })) {
@@ -578,6 +586,7 @@ async function showEdit(id) {
       if (thumbStale) doc.thumb = await makeThumb(files[0]);
       await db.putDoc(doc);
       requestPersistence();
+      syncNative(await db.allDocs());
       toast('Guardado');
       location.replace(`#/doc/${doc.id}`);
     } catch (err) {
@@ -591,6 +600,7 @@ async function showEdit(id) {
   $('[data-del]', form)?.addEventListener('click', async () => {
     if (!confirm(`¿Eliminar «${doc.title}» y sus archivos de este móvil? No se puede deshacer.`)) return;
     await db.deleteDoc(doc.id);
+    syncNative(await db.allDocs());
     toast('Documento eliminado');
     location.replace('#/');
   });
@@ -610,12 +620,17 @@ async function showSettings() {
 
   view.innerHTML = `
     <h2>Avisos de caducidad</h2>
+    ${NATIVE ? `
+    <div class="card">
+      <p>Recibirás una notificación a las 10:00 el día del aviso (los días que elijas antes de caducar) y el mismo día de la caducidad.</p>
+      <p class="hint">Si no te llegan, revisa en Ajustes de Android → Aplicaciones → Docs Pesca → Notificaciones que estén permitidas.</p>
+    </div>` : `
     <div class="card">
       <p>La lista muestra siempre los avisos al abrir la app. Además, con la app instalada, Chrome puede comprobar las caducidades en segundo plano aproximadamente una vez al día y mostrar una notificación.</p>
       <p class="hint">Estado: notificaciones ${notif === 'granted' ? 'permitidas' : notif === 'denied' ? 'bloqueadas (cámbialo en los ajustes del sitio)' : notif === 'unsupported' ? 'no soportadas' : 'sin activar'}; comprobación en segundo plano ${periodic ? 'disponible' : 'no disponible en este navegador'}.</p>
       ${notif === 'default' ? '<button class="btn primary" data-notif>Activar notificaciones</button>' : ''}
       <p class="hint">Para un aviso que no dependa del navegador, usa «Recordatorio» en cada documento: crea un evento en Google Calendar.</p>
-    </div>
+    </div>`}
 
     <h2>Copia de seguridad</h2>
     <div class="card">
@@ -667,6 +682,11 @@ async function exportBackup() {
     }))),
   };
   const file = new File([JSON.stringify(out)], `docs-pesca-${todayISO()}.json`, { type: 'application/json' });
+  if (NATIVE) {
+    NATIVE.saveFile(file.name, 'application/json', await blobToBase64(file));
+    await db.setMeta('lastBackup', todayISO());
+    return;
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(file);
   a.download = file.name;
@@ -692,6 +712,7 @@ async function importBackup(file) {
       });
     }
     requestPersistence();
+    syncNative(await db.allDocs());
     toast(`Importados ${data.docs.length} documento(s)`);
     location.hash = '#/';
   } catch (e) {
@@ -716,6 +737,7 @@ async function registerPeriodicSync() {
 }
 
 function updateBadge(docs) {
+  syncNative(docs);
   const n = dueDocs(docs).length;
   try {
     if (n) navigator.setAppBadge?.(n);
@@ -723,7 +745,31 @@ function updateBadge(docs) {
   } catch { /* sin soporte */ }
 }
 
-if ('serviceWorker' in navigator && window.isSecureContext) {
+function blobToBase64(blob) {
+  return blobToDataURL(blob).then((u) => u.slice(u.indexOf(',') + 1));
+}
+
+// En el APK: entrega a Android las fechas de aviso para programar notificaciones
+function syncNative(docs) {
+  if (!NATIVE) return;
+  const today = todayISO();
+  const out = [];
+  for (const d of docs) {
+    if (!d.expires) continue;
+    const r = parseISO(d.expires);
+    r.setDate(r.getDate() - (d.remindDays ?? DEFAULT_REMIND_DAYS));
+    const remindAt = toISO(r);
+    if (remindAt >= today && remindAt !== d.expires) {
+      out.push({ key: `${d.id}-r`, at: remindAt, title: `Renovar: ${d.title}`, text: `Caduca el ${fmtDate(d.expires)}` });
+    }
+    if (d.expires >= today) {
+      out.push({ key: `${d.id}-e`, at: d.expires, title: `${d.title} caduca hoy`, text: 'Renuévalo para seguir en regla.' });
+    }
+  }
+  try { NATIVE.setReminders(JSON.stringify(out)); } catch (e) { console.warn(e); }
+}
+
+if (!NATIVE && 'serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('./sw.js', { type: 'module' }).then(() => {
     if ('Notification' in window && Notification.permission === 'granted') registerPeriodicSync();
   }).catch((e) => console.warn('SW no registrado', e));

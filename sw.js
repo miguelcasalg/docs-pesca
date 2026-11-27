@@ -3,7 +3,7 @@ import { allDocs, getMeta, setMeta } from './db.js';
 import { dueDocs, todayISO } from './core.js';
 
 // Sube la versión al cambiar cualquier fichero de la app para que el móvil la actualice.
-const CACHE = 'docs-pesca-v2';
+const CACHE = 'docs-pesca-v3';
 const ASSETS = [
   './',
   './index.html',

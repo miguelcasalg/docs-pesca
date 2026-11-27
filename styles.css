@@ -304,6 +304,7 @@ legend { font-weight: 800; padding: 0 6px; font-size: .9rem; }
 .flist li.hint { padding: 12px; }
 .file-btns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .file-btns .btn { background: var(--surface-2); border-style: dashed; font-size: .9rem; }
+.form label.btn { display: inline-flex; font-weight: 600; }
 .hint { font-size: .82rem; color: var(--muted); font-weight: 400; margin: 0; }
 
 /* ---------- ajustes ---------- */

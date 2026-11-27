@@ -1,0 +1,7 @@
+.gradle/
+build/
+app/build/
+local.properties
+# Firma: NO subir nunca
+*.jks
+keystore.properties

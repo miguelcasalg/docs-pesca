@@ -1,0 +1,65 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Firma de release: android/keystore.properties (no se sube al repo)
+def ksFile = rootProject.file('keystore.properties')
+def ks = new Properties()
+if (ksFile.exists()) ksFile.withInputStream { ks.load(it) }
+
+def webAssets = layout.buildDirectory.dir('webassets')
+
+android {
+    namespace 'io.github.miguelcasalg.docspesca'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'io.github.miguelcasalg.docspesca'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.2.0'
+    }
+
+    signingConfigs {
+        release {
+            if (ksFile.exists()) {
+                storeFile rootProject.file(ks['storeFile'])
+                storePassword ks['storePassword']
+                keyAlias ks['keyAlias']
+                keyPassword ks['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig ksFile.exists() ? signingConfigs.release : null
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        main.assets.srcDirs = [webAssets.get().asFile]
+    }
+}
+
+// Copia la web (la misma que se publica en GitHub Pages) dentro del APK
+tasks.register('copyWeb', Copy) {
+    from(rootProject.file('..')) {
+        include 'index.html', 'styles.css', 'app.js', 'core.js', 'db.js', 'manifest.webmanifest'
+        include 'icons/**', 'vendor/**'
+    }
+    into webAssets.map { it.dir('www') }
+}
+preBuild.dependsOn 'copyWeb'
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.11.0'
+    implementation 'androidx.core:core:1.13.1'
+}

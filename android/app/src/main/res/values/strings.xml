@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Docs Pesca</string>
+    <string name="channel_name">Caducidades</string>
+    <string name="channel_desc">Avisos cuando un documento está por caducar</string>
+</resources>
